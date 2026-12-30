@@ -6,11 +6,11 @@
 
 ## Summary
 
-Trending and popular videos by topic, inside YouTube. Needs your own free YouTube API key.
+Trending and popular UK and US videos, inside YouTube. Needs your own free YouTube API key.
 
 ## Description
 
-Puts a Trending button back in YouTube's sidebar, with numbered video lists for music, gaming, movies, news, AI, sport and more.
+Puts a Trending button back in YouTube's sidebar, with numbered UK and US video lists for news, tech and AI, sport and more.
 
 IMPORTANT: you need your own YouTube API key. It's free and takes a few minutes.
 
@@ -21,7 +21,7 @@ Setup:
 4. Paste the key into the extension's settings, tick the box and click Save.
 5. Refresh YouTube and click Trending.
 
-All, Music, Gaming and Movies are YouTube's own charts. Other tabs show the most viewed uploads from the past 7 days.
+All is YouTube's own chart. Other tabs show the most viewed recent videos. Shorts are left out.
 
 Source code and help: https://github.com/rahmanyusuf/trending-tab-for-youtube
 

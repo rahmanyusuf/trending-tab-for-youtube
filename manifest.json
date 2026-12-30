@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Trending Tab for YouTube",
-  "version": "1.0.0",
-  "description": "Trending and popular videos by topic, inside YouTube. Needs your own free YouTube API key.",
+  "version": "1.6.1",
+  "description": "Trending and popular UK and US videos by topic, inside YouTube. Needs your own free YouTube API key.",
   "permissions": [
     "storage"
   ],

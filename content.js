@@ -1,30 +1,23 @@
 (() => {
   const TABS = [
     ["0", "All"],
-    ["10", "Music"],
-    ["20", "Gaming"],
-    ["1", "Movies"],
     ["news", "News"],
-    ["podcasts", "Podcasts"],
     ["education", "Education"],
     ["health", "Health"],
-    ["ai", "AI"],
-    ["tech", "Tech"],
+    ["tech", "Tech & AI"],
     ["business", "Business"],
     ["finance", "Finance"],
-    ["science", "Science"],
     ["sports", "Sports"],
     ["fitness", "Fitness"],
     ["food", "Food"],
     ["travel", "Travel"],
-    ["comedy", "Comedy"],
   ];
-  const SEARCH_TABS = TABS.slice(4).map(([id]) => id); // everything after the four official charts
-  const REGIONS = ["US", "GB", "CA", "AU", "IN", "PK", "BD", "AE", "SA", "DE", "FR", "ES", "IT", "BR", "MX", "JP", "KR", "NG", "ZA"];
+  const SEARCH_TABS = TABS.slice(1).map(([id]) => id); // everything except YouTube's own chart
+  const REGIONS = ["GB", "US"];
 
   const CSS = `
     :host { all: initial; }
-    .panel { position: fixed; inset: 56px 0 0 0; z-index: 2100; overflow-y: auto;
+    .panel { position: fixed; inset: 56px 0 0 0; z-index: 2019; overflow-y: auto;
       background: #fff; color: #0f0f0f; font: 14px/1.4 Roboto, Arial, sans-serif; }
     .panel[hidden] { display: none; }
     header { position: sticky; top: 0; display: flex; flex-wrap: wrap; gap: 8px;
@@ -33,7 +26,6 @@
     button, select { font: inherit; color: inherit; background: #f2f2f2; border: 0;
       border-radius: 8px; padding: 6px 12px; cursor: pointer; }
     button[aria-pressed="true"] { background: #0f0f0f; color: #fff; }
-    .spacer { flex: 1; }
     .status { padding: 0 24px; }
     footer { display: flex; gap: 16px; padding: 0 24px 24px; font-size: 12px; opacity: .7; }
     .grid { display: grid; gap: 32px 16px; padding: 8px 24px 40px;
@@ -54,7 +46,7 @@
   `;
 
   let category = "0";
-  let region = "US";
+  let region = "GB";
   let panel, grid, status, tabButtons, regionSelect;
   let requestId = 0;
 
@@ -69,12 +61,16 @@
     const root = host.attachShadow({ mode: "open" });
 
     tabButtons = TABS.map(([id, label]) =>
-      el("button", { textContent: label, onclick: () => { category = id; load(); } })
+      el("button", { textContent: label, onclick: () => {
+        category = id;
+        load();
+      } })
     );
     const names = new Intl.DisplayNames(["en"], { type: "region" });
     regionSelect = el("select", { ariaLabel: "Country" },
       REGIONS.map((code) => el("option", { value: code, textContent: names.of(code) })));
     regionSelect.onchange = () => {
+      if (!reconnected()) return;
       region = regionSelect.value;
       chrome.storage.local.set({ region });
       load();
@@ -86,10 +82,7 @@
       el("header", {}, [
         el("h1", { textContent: "Trending" }),
         ...tabButtons,
-        el("span", { className: "spacer" }),
         regionSelect,
-        el("button", { textContent: "Refresh", onclick: () => load(true) }),
-        el("button", { textContent: "Close", onclick: close }),
       ]),
       status,
       grid,
@@ -114,12 +107,16 @@
     return new Intl.RelativeTimeFormat("en").format(-Math.floor(seconds / size), unit);
   }
 
-  // Turns an ISO 8601 duration such as PT1H2M3S into 1:02:03.
-  function formatDuration(iso) {
+  // Turns an ISO 8601 duration such as PT1H2M3S into seconds.
+  function toSeconds(iso) {
     const match = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(iso || "");
-    if (!match) return "";
+    if (!match) return 0;
     const [d, h, m, s] = match.slice(1).map((n) => Number(n || 0));
-    const total = d * 86400 + h * 3600 + m * 60 + s;
+    return d * 86400 + h * 3600 + m * 60 + s;
+  }
+
+  function formatDuration(iso) {
+    const total = toSeconds(iso);
     if (!total) return "";
     const hours = Math.floor(total / 3600);
     const mins = Math.floor((total % 3600) / 60);
@@ -132,6 +129,22 @@
     const name = TABS.find(([id]) => id === category)[1];
     if (category === "0") return `#${rank} trending`;
     return `#${rank} ${SEARCH_TABS.includes(category) ? "most viewed" : "trending"} in ${name}`;
+  }
+
+  // The API doesn't say what is a Short. YouTube answers /shorts/ID with the page itself
+  // for a Short, and redirects for a normal video. Shorts are at most 3 minutes long.
+  const shortChecks = new Map();
+  function isShort(video) {
+    const seconds = toSeconds(video.duration);
+    if (!seconds || seconds > 180) return false;
+    if (!shortChecks.has(video.id)) {
+      shortChecks.set(video.id, fetch(`/shorts/${encodeURIComponent(video.id)}`, { method: "HEAD", redirect: "manual" })
+        .then((response) => response.ok, () => {
+          shortChecks.delete(video.id); // try again next time
+          return false;
+        }));
+    }
+    return shortChecks.get(video.id);
   }
 
   function card(video, index) {
@@ -149,7 +162,7 @@
     ]);
   }
 
-  async function load(force = false) {
+  async function load() {
     const id = ++requestId;
     tabButtons.forEach((button, i) => button.setAttribute("aria-pressed", TABS[i][0] === category));
     grid.replaceChildren();
@@ -157,7 +170,7 @@
 
     let result;
     try {
-      result = await chrome.runtime.sendMessage({ type: "getTrending", region, category, force });
+      result = await chrome.runtime.sendMessage({ type: "getTrending", region, category });
     } catch {
       result = { error: "The extension was updated or reloaded. Refresh this page." };
     }
@@ -168,30 +181,53 @@
         "Set up your free YouTube API key to see videos. ",
         el("button", { textContent: "Show me how", onclick: () => chrome.runtime.sendMessage({ type: "openOptions" }) })
       );
+    } else if (/quota/i.test(result.error)) {
+      status.textContent = "You've used today's free YouTube searches. They reset at midnight Pacific time (8am in the UK). The All tab may still work.";
     } else if (result.error) {
       status.textContent = `Couldn't load this chart: ${result.error}`;
     } else {
-      status.textContent = !result.videos.length
-        ? "No videos found for this country."
-        : SEARCH_TABS.includes(category)
-          ? "Most viewed uploads from the past 7 days. YouTube has no official trending chart for this topic."
-          : "";
-      grid.replaceChildren(...result.videos.map(card));
+      const flags = await Promise.all(result.videos.map(isShort));
+      if (id !== requestId) return;
+      const videos = result.videos.filter((_, i) => !flags[i]);
+      status.textContent = videos.length ? "" : "No videos found for this country.";
+      grid.replaceChildren(...videos.slice(0, 50).map(card));
     }
   }
 
+  // Start the panel where YouTube's sidebar ends, whether that is the full menu, the narrow one or neither.
+  function fitBesideSidebar() {
+    const sidebars = document.querySelectorAll("tp-yt-app-drawer#guide #contentContainer, ytd-mini-guide-renderer");
+    const edges = [...sidebars].filter((node) => node.offsetWidth).map((node) => node.getBoundingClientRect().right);
+    panel.style.left = `${Math.max(0, ...edges)}px`;
+  }
+  let fitTimer;
+
+  // After the extension is reloaded or updated, the copy of this script already on the page
+  // can no longer reach it. Refreshing the page loads the new copy.
+  function reconnected() {
+    if (chrome.runtime?.id) return true;
+    location.hash = "trending"; // reopens the panel after the refresh
+    location.reload();
+    return false;
+  }
+
   async function open() {
+    if (!reconnected()) return;
     if (!panel) build();
     const saved = await chrome.storage.local.get("region");
-    region = saved.region || region;
+    region = REGIONS.includes(saved.region) ? saved.region : "GB";
     regionSelect.value = region;
     panel.classList.toggle("dark", document.documentElement.hasAttribute("dark"));
     panel.hidden = false;
+    fitBesideSidebar();
+    clearInterval(fitTimer);
+    fitTimer = setInterval(fitBesideSidebar, 100); // follows the menu as it slides open or shut
     load();
   }
 
   function close() {
     if (panel) panel.hidden = true;
+    clearInterval(fitTimer);
     if (location.hash === "#trending") history.replaceState(history.state, "", location.pathname + location.search);
   }
 
@@ -210,8 +246,20 @@
     return svg;
   }
 
+  // The same button for the narrow sidebar shown when the menu is closed: icon only.
+  function addMiniButton() {
+    if (document.getElementById("yt-trending-mini")) return;
+    const home = document.querySelector('ytd-mini-guide-renderer a[href="/"]')?.closest("ytd-mini-guide-entry-renderer");
+    if (!home) return;
+    const button = el("button", { id: "yt-trending-mini", title: "Trending", ariaLabel: "Trending", onclick: toggle },
+      [flameIcon()]);
+    button.style.margin = getComputedStyle(home).margin; // line up with YouTube's buttons
+    home.after(button);
+  }
+
   // Adds the sidebar entry under Home. YouTube re-renders the sidebar, so this runs repeatedly.
   function addSidebarButton() {
+    addMiniButton();
     if (document.getElementById("yt-trending-entry")) return;
     const home = document.querySelector('ytd-guide-renderer a[href="/"]:not(#logo)')?.closest("ytd-guide-entry-renderer");
     if (!home) return;
@@ -230,6 +278,11 @@
     #yt-trending-entry:hover { background: rgba(0,0,0,.05); }
     html[dark] #yt-trending-entry { color: #f1f1f1; }
     html[dark] #yt-trending-entry:hover { background: rgba(255,255,255,.1); }
+    #yt-trending-mini { display: flex; flex: none; align-items: center; justify-content: center; width: 48px;
+      height: 40px; padding: 0; border: 0; border-radius: 20px; background: none; color: #0f0f0f; cursor: pointer; }
+    #yt-trending-mini:hover { background: rgba(0,0,0,.05); }
+    html[dark] #yt-trending-mini { color: #f1f1f1; }
+    html[dark] #yt-trending-mini:hover { background: rgba(255,255,255,.1); }
   ` }));
 
   let scheduled = false;
@@ -241,6 +294,9 @@
   addSidebarButton();
 
   document.addEventListener("yt-navigate-start", close);
+  document.addEventListener("click", (e) => {
+    if (e.target.closest?.("ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer, ytd-topbar-logo-renderer")) close();
+  }, true);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
   chrome.runtime.onMessage.addListener((message) => { if (message.type === "toggle") toggle(); });
   if (location.hash === "#trending") open();
